@@ -9,6 +9,7 @@ import { currentBlobStorage } from '@/adapters/CurrentBlobStorage'
 import { AdaptiveModal } from '@/components/common/AdaptiveModal'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { handleImageInputAndSave, ImageInStorage } from '@/components/Image'
+import ModelSelectorV2 from '@/components/ModelSelectorV2'
 import { useCopilotMemory } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { trackingEvent } from '@/packages/event'
@@ -328,6 +329,35 @@ const CopilotSettingsModal = NiceModal.create(
             maxRows={10}
             autosize
           />
+
+          {/* Model defaults are copied when a conversation is created. */}
+          <Stack gap="xs">
+            <Text size="sm" fw={500}>
+              {t('Copilot default model')}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {t('Applied to new chats only. You can change the model in each chat.')}
+            </Text>
+            <ModelSelectorV2
+              position="bottom-start"
+              width={320}
+              withinPortal
+              showAuto
+              autoText={t('Follow new chat default') || ''}
+              selectedProviderId={formData.defaultModel?.provider}
+              selectedModelId={formData.defaultModel?.modelId}
+              searchPosition="top"
+              onSelect={(provider, modelId) =>
+                updateField('defaultModel', provider && modelId ? { provider, modelId } : undefined)
+              }
+            >
+              <Button variant="outline" fullWidth>
+                {formData.defaultModel
+                  ? `${formData.defaultModel.provider} / ${formData.defaultModel.modelId}`
+                  : t('Follow new chat default')}
+              </Button>
+            </ModelSelectorV2>
+          </Stack>
 
           {/* Memory */}
           <Stack gap="xs">

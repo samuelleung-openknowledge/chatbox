@@ -96,6 +96,8 @@ export interface CopilotDetail {
   id: string
   name: string
   prompt: string
+  /** Optional model copied into a new conversation; existing conversations remain independent. */
+  defaultModel?: { provider: string; modelId: string }
   picUrl?: string // Deprecated
   avatar?: ImageSource
   backgroundImage?: ImageSource

@@ -25,6 +25,23 @@ export function applyCopilotToNewSession(session: SessionHeader, copilot: NewSes
   }
 }
 
+/** Copy a valid Copilot model into a new-chat draft once, without modifying the Copilot. */
+export function applyCopilotModelToNewSession(
+  session: SessionHeader,
+  copilot: Pick<CopilotDetail, 'id' | 'defaultModel'>
+): SessionHeader {
+  const model = copilot.defaultModel
+  if (
+    session.copilotId !== copilot.id ||
+    typeof model?.provider !== 'string' ||
+    !model.provider.trim() ||
+    typeof model?.modelId !== 'string' ||
+    !model.modelId.trim()
+  )
+    return session
+  return { ...session, settings: { ...session.settings, provider: model.provider, modelId: model.modelId } }
+}
+
 export function clearCopilotFromNewSession(session: SessionHeader): SessionHeader {
   return {
     ...session,

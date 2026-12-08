@@ -5,8 +5,8 @@ import {
   type CopilotDetail,
   createMessage,
   type ImageSource,
-  ModelProviderEnum,
   type Message,
+  ModelProviderEnum,
   type SessionHeader,
   type SessionSettings,
 } from '@shared/types'
@@ -47,7 +47,12 @@ import { useUIStore } from '@/stores/uiStore'
 import { getHomeWelcomeCardMode } from '@/utils/homeWelcomeCard'
 import { NewUserScenarioGrid } from './-new-user-scenarios/NewUserScenarioGrid'
 import { type NewUserScenario, newUserScenarios, resolveNewUserScenarioContent } from './-new-user-scenarios/scenarios'
-import { applyCopilotToNewSession, clearCopilotFromNewSession, getNewChatAssistantFields } from './-newChatSession'
+import {
+  applyCopilotModelToNewSession,
+  applyCopilotToNewSession,
+  clearCopilotFromNewSession,
+  getNewChatAssistantFields,
+} from './-newChatSession'
 
 const scenarioAgentModeOff = {
   value: 'off',
@@ -226,6 +231,16 @@ function Index() {
       (routeCopilot?.id === selectedCopilotId ? routeCopilot : undefined),
     [myCopilots, remoteCopilots, routeCopilot, selectedCopilotId]
   )
+  // Defaults are applied only when selecting a Copilot, not on subsequent store updates.
+  // Once selected, the user can change the model in the draft or the resulting chat.
+  const appliedCopilotModelId = useRef<string | null>(null)
+  useEffect(() => {
+    if (appliedCopilotModelId.current !== selectedCopilotId) appliedCopilotModelId.current = null
+    if (!selectedCopilot || selectedCopilot.id !== selectedCopilotId || appliedCopilotModelId.current) return
+    appliedCopilotModelId.current = selectedCopilot.id
+    setSession((old) => applyCopilotModelToNewSession(old, selectedCopilot))
+  }, [selectedCopilot, selectedCopilotId])
+
   useEffect(() => {
     if (!selectedCopilot) return
     setSession((old) => applyCopilotToNewSession(old, selectedCopilot))

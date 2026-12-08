@@ -3,7 +3,8 @@ import type { BackupManifest } from '../backup-v3/types'
 import { InMemoryKeyValueStorage } from '../testing/InMemoryKeyValueStorage'
 import { combineMemoryStateTokens, type SessionPromptContextSnapshot } from '../types/agent-persona'
 import type { Message } from '../types/session'
-import { GLOBAL_KEYS, ImportedGlobals } from './globals'
+import { exportGlobals, GLOBAL_KEYS, ImportedGlobals } from './globals'
+import type { BackupHostOptions } from './types'
 
 const manifest = (selection: Partial<BackupManifest['selection']> = {}): BackupManifest => ({
   format: 'chatbox-backup',
@@ -65,6 +66,23 @@ function appendCopilot(globals: ImportedGlobals) {
   globals.append({ type: 'global', category: 'copilot-memory', id: 'tutor', value: [] })
 }
 describe('backup global restore policies', () => {
+  it('preserves a Copilot default model when exporting and restoring its global record', async () => {
+    const source = new InMemoryKeyValueStorage()
+    const copilot = { id: 'tutor', name: 'Tutor', prompt: 'Help', defaultModel: { provider: 'p', modelId: 'm' } }
+    await source.set(GLOBAL_KEYS.copilots, [copilot])
+    const records = []
+    for await (const record of exportGlobals({ storage: source } as unknown as BackupHostOptions, {
+      sessions: false,
+      settings: false,
+      copilots: true,
+      credentials: false,
+    }))
+      records.push(record)
+    expect(records.find((record) => record.category === 'copilot')?.value).toEqual(copilot)
+    const globals = new ImportedGlobals(manifest({ copilots: true }), new InMemoryKeyValueStorage())
+    for (const record of records) globals.append(record)
+    expect((await globals.prepare()).get(GLOBAL_KEYS.copilots)).toEqual([copilot])
+  })
   it('clears included empty Copilot collections and leaves omitted global settings untouched', async () => {
     const storage = new InMemoryKeyValueStorage()
     await storage.set(GLOBAL_KEYS.copilots, [{ id: 'old' }])
