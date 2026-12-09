@@ -499,6 +499,25 @@ const CopilotSettingsModal = NiceModal.create(
             )}
           </Stack>
 
+          <Flex justify="space-between" align="center" gap="md">
+            <Stack gap={2}>
+              <Text size="sm" fw={500}>
+                {t('Enable sub-agents')}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {platform.isDesktopLike
+                  ? t('This Copilot may delegate tasks to sub-agents in new conversations.')
+                  : t('Sub-agents are not yet integrated into mobile or web Work Mode.')}
+              </Text>
+            </Stack>
+            <Switch
+              aria-label={t('Enable sub-agents') || ''}
+              checked={formData.subAgentsEnabled === true}
+              disabled={!platform.isDesktopLike}
+              onChange={(event) => updateField('subAgentsEnabled', event.currentTarget.checked)}
+            />
+          </Flex>
+
           {/* Memory */}
           <Stack gap="xs">
             <Flex justify="space-between" align="center" gap="md" wrap="nowrap">

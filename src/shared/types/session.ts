@@ -205,9 +205,15 @@ export const BrowserUploadApprovalDetailsSchema = z.object({
   version: z.string(),
 })
 
+export const SubAgentApprovalDetailsSchema = z.object({
+  type: z.literal('subagent_permissions'),
+  requestFingerprint: z.string().min(1),
+})
+
 export const AppActionApprovalDetailsSchema = z.discriminatedUnion('type', [
   ImageGenerationApprovalDetailsSchema,
   BrowserUploadApprovalDetailsSchema,
+  SubAgentApprovalDetailsSchema,
 ])
 
 /**

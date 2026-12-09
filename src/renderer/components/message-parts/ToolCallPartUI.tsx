@@ -1279,7 +1279,70 @@ export const ToolCallPartUI: FC<{ part: MessageToolCallPart } & ToolCallActionCo
   if (part.toolName === 'user_exec') {
     return <UserExecUI part={part} />
   }
-  return <GeneralToolCallUI part={part} />
+  return (
+    <>
+      <GeneralToolCallUI part={part} />
+      <SubAgentOpenButton part={part} parentSessionId={sessionId} />
+    </>
+  )
+}
+
+const SubAgentOpenButton: FC<{ part: MessageToolCallPart; parentSessionId?: string }> = ({ part, parentSessionId }) => {
+  const { t } = useTranslation()
+  const [opening, setOpening] = useState(false)
+  const id = [
+    'start_sub_agent',
+    'wait_sub_agent',
+    'message_sub_agent',
+    'status_sub_agent',
+    'configure_sub_agent',
+    'stop_sub_agent',
+  ].includes(part.toolName)
+    ? getFirstStringValue(part.result, ['subAgentId'])
+    : undefined
+  if (!parentSessionId || !id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
+    return null
+  const result = part.result && typeof part.result === 'object' ? (part.result as Record<string, unknown>) : undefined
+  const usage =
+    result?.usage && typeof result.usage === 'object' ? (result.usage as Record<string, unknown>) : undefined
+  const totalTokens = typeof usage?.totalTokens === 'number' ? usage.totalTokens : undefined
+  const usageLabel =
+    result?.usageStatus === 'unknown'
+      ? t('Sub-agent latest turn usage unknown')
+      : result?.usageStatus === 'reported' && totalTokens !== undefined
+        ? t('Sub-agent latest turn tokens: {{count}}', { count: totalTokens })
+        : result?.usageStatus === 'reported'
+          ? t('Sub-agent latest turn usage reported')
+          : undefined
+  const open = async () => {
+    setOpening(true)
+    try {
+      const { rendererApplication } = await import('@/app/renderer-application')
+      const child = await rendererApplication.sessions.getSessionHeader(id)
+      if (child?.header.settings?.subAgent?.parentSessionId !== parentSessionId) {
+        toastActions.add(t('Sub-agent not found in this conversation'))
+        return
+      }
+      const { switchCurrentSession } = await import('@/stores/session/crud')
+      switchCurrentSession(id)
+    } catch {
+      toastActions.add(t('Unable to open sub-agent'))
+    } finally {
+      setOpening(false)
+    }
+  }
+  return (
+    <Group gap="xs">
+      <Button size="compact-xs" variant="subtle" loading={opening} onClick={() => void open()}>
+        {t('Open sub-agent')}
+      </Button>
+      {usageLabel && (
+        <Text size="xs" c="chatbox-tertiary">
+          {usageLabel}
+        </Text>
+      )}
+    </Group>
+  )
 }
 
 // ─── Tool Call Timeline (consecutive tool calls) ─────────────────
@@ -1722,6 +1785,7 @@ const TimelineToolCallStepContent: FC<TimelineToolCallStepProps & { commandResul
           )}
         </Group>
       </UnstyledButton>
+      <SubAgentOpenButton part={part} parentSessionId={sessionId} />
       {canResumeBackground && (
         <Tooltip label={resumeDisabledReason} disabled={!resumeDisabledReason} withArrow>
           {/* A disabled Mantine Button drops pointer events, so the tooltip needs a wrapper to hover. */}

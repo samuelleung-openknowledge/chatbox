@@ -241,7 +241,11 @@ function Index() {
     if (appliedCopilotModelId.current !== selectedCopilotId) appliedCopilotModelId.current = null
     if (!selectedCopilot || selectedCopilot.id !== selectedCopilotId || appliedCopilotModelId.current) return
     appliedCopilotModelId.current = selectedCopilot.id
-    setSession((old) => applyCopilotModelToNewSession(old, selectedCopilot))
+    setSession((old) => {
+      const next = applyCopilotModelToNewSession(old, selectedCopilot)
+      if (next.copilotId !== selectedCopilot.id) return next
+      return { ...next, settings: { ...next.settings, subAgentsEnabled: selectedCopilot.subAgentsEnabled === true } }
+    })
   }, [selectedCopilot, selectedCopilotId])
 
   const appliedCopilotToolsId = useRef<string | null>(null)
@@ -522,7 +526,10 @@ function Index() {
                     bg="var(--chatbox-background-secondary)"
                     onClick={() => {
                       setRouteCopilot(null)
-                      setSession((old) => clearCopilotFromNewSession(old))
+                      setSession((old) => {
+                        const cleared = clearCopilotFromNewSession(old)
+                        return { ...cleared, settings: { ...cleared.settings, subAgentsEnabled: false } }
+                      })
                       setSystemPrompt(settingsStore.getState().defaultPrompt || '')
                     }}
                   >

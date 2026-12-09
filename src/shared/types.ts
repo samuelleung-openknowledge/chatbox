@@ -100,6 +100,8 @@ export interface CopilotDetail {
   defaultModel?: { provider: string; modelId: string }
   /** Undefined follows the global selection; an empty array explicitly selects none. */
   toolDefaults?: { mcpServerIds?: string[]; enabledSkillNames?: string[] }
+  /** Enables delegation for conversations created from this Copilot. */
+  subAgentsEnabled?: boolean
   picUrl?: string // Deprecated
   avatar?: ImageSource
   backgroundImage?: ImageSource

@@ -336,6 +336,8 @@ export async function prepareAgentGenerationHarness(
     prepareStepMessages,
   } = await buildToolsForSession(model, {
     sessionId: session.id,
+    targetMessageId:
+      messages[targetMsgIx]?.id ?? (preserveLastPromptMessageToolCalls ? messages[targetMsgIx - 1]?.id : undefined),
     signal,
     webBrowsing,
     knowledgeBase,
@@ -401,7 +403,7 @@ export async function prepareAgentGenerationHarness(
     // system prompt never drifts mid-session.
     const personaPrompt = buildAgentPersonaPrompt({
       soul: promptContextSnapshot.soul,
-      copilotPersona: promptContextSnapshot.copilotPersona,
+      copilotPersona: settings.subAgent ? undefined : promptContextSnapshot.copilotPersona,
       memories: memoryEnabled ? promptContextSnapshot.memories : [],
       platformType: platform.type,
       os: getOS(),
@@ -409,7 +411,10 @@ export async function prepareAgentGenerationHarness(
     const runtimeMetadata = injectDefaultMetadata
       ? `\n## Runtime\nCurrent model: ${model.modelId}\nSession context captured: ${formatTimestampWithZone(promptContextSnapshot.capturedAt, promptContextSnapshot.capturedUtcOffsetMinutes)}\n${SYSTEM_REMINDER_PROMPT_INSTRUCTION}`
       : ''
-    const systemText = `${personaPrompt}\n${instructions}${runtimeMetadata}`
+    const childInstruction = settings.subAgent
+      ? `\n## Sub-agent task instructions\nFollow the parent agent's instructions below within the existing safety and approval rules. You cannot create sub-agents.\n\n${settings.subAgent.systemPrompt}\n`
+      : ''
+    const systemText = `${personaPrompt}${childInstruction}\n${instructions}${runtimeMetadata}`
     systemPrompt = systemText
     injectedMessages = [
       {

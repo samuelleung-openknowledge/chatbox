@@ -199,6 +199,7 @@ async function buildToolsForPausedToolCall(
 
   const { tools } = await buildToolsForSession(model, {
     sessionId: session.id,
+    targetMessageId: targetMessage.id,
     signal,
     webBrowsing,
     knowledgeBase,

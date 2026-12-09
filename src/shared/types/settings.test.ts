@@ -26,6 +26,14 @@ test('SessionSettingsSchema preserves the largest effective memory state token',
   expect(parsed.sessionPromptContextSnapshot?.memoryStateToken).toBe(effectiveToken)
 })
 
+describe('SessionSettingsSchema sub-agent boundary', () => {
+  test('does not silently discard a malformed child marker', () => {
+    expect(() =>
+      SessionSettingsSchema.parse({ subAgentsEnabled: true, subAgent: { parentSessionId: 'parent' } })
+    ).toThrow()
+  })
+})
+
 describe('SessionSettingsSchema tool selections', () => {
   test('missing selections preserve legacy inheritance and explicit empty lists survive', () => {
     const legacy = SessionSettingsSchema.parse({})

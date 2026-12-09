@@ -608,6 +608,56 @@ describe('incremental backup host import', () => {
     expect((await f.rows.readCommit('A'))?.record.name).toBe('old A')
   })
 
+  it('exports and restores a parent and child with ownership, configuration and tool results intact', async () => {
+    const source = setup(),
+      destination = setup()
+    const parent = fixture('parent', 'parent task'),
+      child = fixture('child', 'child task')
+    child.record.settings = {
+      subAgentsEnabled: false,
+      subAgent: {
+        parentSessionId: 'parent',
+        parentMessageId: 'parent:b',
+        parentToolCallId: 'call',
+        requestFingerprint: 'fingerprint',
+        systemPrompt: 'child role',
+        allowedToolNames: [],
+      },
+      mcpServerIds: [],
+      enabledSkillNames: [],
+      commandApprovalMode: 'always_ask',
+    }
+    parent.rows.messages[1].message.contentParts = [
+      {
+        type: 'tool-call',
+        toolCallId: 'call',
+        toolName: 'start_sub_agent',
+        state: 'result',
+        result: { subAgentId: 'child', state: 'completed' },
+      },
+    ]
+    await source.seed(parent)
+    await source.seed(child)
+    const exported: BackupBusinessRecord[] = []
+    for await (const row of createBackupExportSource(source.options).records({
+      ...manifest.selection,
+      sessionIds: ['parent', 'child'],
+    })) {
+      if (row.type === 'warning') throw new Error(`Unexpected backup warning: ${row.message}`)
+      exported.push(row)
+    }
+    const target = createBackupImportTarget(destination.options)
+    await target.begin(manifest)
+    await target.appendRecords(exported)
+    await target.prepare()
+    await target.cleanup()
+    expect((await destination.rows.readCommit('child'))?.record.settings).toMatchObject(child.record.settings!)
+    const restored = await destination.rows.readSnapshot('parent')
+    expect(restored?.rows.messages.find((row) => row.message.id === 'parent:b')?.message.contentParts).toMatchObject([
+      { type: 'tool-call', result: { subAgentId: 'child', state: 'completed' } },
+    ])
+  })
+
   it('preserves imported metadata order and exports only selected conversations', async () => {
     const f = setup(),
       target = createBackupImportTarget(f.options)

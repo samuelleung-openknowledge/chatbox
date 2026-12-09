@@ -216,6 +216,24 @@ describe('SessionService', () => {
     expect(harness.published.at(-1)).toMatchObject({ type: 'session-created', session: created })
   })
 
+  test('supports a validated requested ID without overwriting an existing session', async () => {
+    const harness = createHarness()
+    const id = 'e56b0e1e-529d-4a25-a66c-7d754d613419'
+    const created = await harness.service.createSession({ name: 'First', type: 'chat', messages: [] }, undefined, {
+      requestedId: id,
+    })
+    expect(created.id).toBe(id)
+    await expect(
+      harness.service.createSession({ name: 'Duplicate', type: 'chat', messages: [] }, undefined, { requestedId: id })
+    ).rejects.toThrow()
+    expect(harness.repository.inspectSession(id)?.name).toBe('First')
+    await expect(
+      harness.service.createSession({ name: 'Invalid', type: 'chat', messages: [] }, undefined, {
+        requestedId: '../invalid',
+      })
+    ).rejects.toThrow('Invalid requested session ID')
+  })
+
   test('places a created session between its predecessor and the repository successor', async () => {
     const harness = createHarness()
     for (const sortOrder of [6000, 5000, 4000]) {

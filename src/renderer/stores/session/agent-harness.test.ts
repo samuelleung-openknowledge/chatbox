@@ -1546,6 +1546,31 @@ describe('session prompt context snapshot', () => {
     expect(prepared.tools.delete_memory).toBeDefined()
   })
 
+  test('injects the full parent-supplied sub-agent instructions alongside safety instructions', async () => {
+    const prompt = `${'x'.repeat(41000)} END-OF-CHILD-PROMPT`
+    const prepared = await prepareWith(
+      {
+        provider: ModelProviderEnum.ChatboxAI,
+        modelId: 'test-model',
+        subAgentsEnabled: true,
+        subAgent: {
+          parentSessionId: 'parent',
+          parentToolCallId: 'call',
+          requestFingerprint: 'hash',
+          systemPrompt: prompt,
+          allowedToolNames: [],
+        },
+      } as SessionSettings,
+      [createSystemMessage(prompt), createUserMessage()],
+      {},
+      'copilot-pirate'
+    )
+    const serialized = JSON.stringify(prepared.coreMessages)
+    expect(serialized).toContain('END-OF-CHILD-PROMPT')
+    expect(serialized).toContain('existing safety and approval rules')
+    expect(serialized).toContain('You cannot create sub-agents')
+  })
+
   test('splices a Copilot prompt into the frozen Soul section', async () => {
     const persistSessionPromptContextSnapshot = vi.fn()
     const prepared = await prepareWith(

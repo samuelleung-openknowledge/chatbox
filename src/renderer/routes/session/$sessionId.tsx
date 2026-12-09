@@ -275,6 +275,8 @@ function RouteComponent() {
     }
   }, [currentSessionId, goHome, t])
 
+  const parentSessionId = currentSession?.settings?.subAgent?.parentSessionId
+
   if (recovering) {
     return (
       <Page title="">
@@ -304,6 +306,13 @@ function RouteComponent() {
     <div className="flex h-full">
       <div className={cn('relative flex min-w-0 flex-1 flex-col h-full', contentColumnContainerClassName(widthFull))}>
         <Header session={currentSession} />
+        {parentSessionId && (
+          <Box className={paddedContentColumnClassName(widthFull)}>
+            <Button size="compact-xs" variant="subtle" onClick={() => switchCurrentSession(parentSessionId)}>
+              {t('Back to parent conversation')}
+            </Button>
+          </Box>
+        )}
         <MessageList
           ref={messageListRef}
           key={`message-list${currentSessionId}`}

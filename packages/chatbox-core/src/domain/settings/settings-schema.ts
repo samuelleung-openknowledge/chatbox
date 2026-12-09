@@ -233,6 +233,18 @@ export const SessionSettingsSchema = GlobalSessionSettingsSchema.extend({
   // fall back to it when this newer field is missing or stripped during sync.
   commandApprovalMode: z.enum(COMMAND_APPROVAL_MODES).optional().catch(undefined),
   agentMode: AgentModeEntrySchema.optional().catch(undefined),
+  subAgentsEnabled: z.boolean().optional().catch(false),
+  // The marker is host-created and must not silently disappear on malformed input.
+  subAgent: z
+    .object({
+      parentSessionId: z.string().min(1),
+      parentMessageId: z.string().min(1).optional(),
+      parentToolCallId: z.string().min(1),
+      requestFingerprint: z.string().min(1),
+      systemPrompt: z.string().min(1),
+      allowedToolNames: z.array(z.string()),
+    })
+    .optional(),
   // Undefined inherits global settings; an explicit empty array disables all entries.
   // Invalid explicit arrays fail closed instead of accidentally inheriting global tools.
   mcpServerIds: z.array(z.string()).optional().catch([]),

@@ -98,6 +98,12 @@ export function getToolName(toolName: string, input?: unknown): string {
     user_exec: t('Run Command'),
     parse_file: t('Parse File'),
     view_image: t('View Image'),
+    start_sub_agent: t('Start sub-agent'),
+    wait_sub_agent: t('Wait for sub-agent'),
+    message_sub_agent: t('Message sub-agent'),
+    status_sub_agent: t('Check sub-agent'),
+    configure_sub_agent: t('Configure sub-agent'),
+    stop_sub_agent: t('Stop sub-agent'),
   }
 
   return toolNames[toolName] || toolName

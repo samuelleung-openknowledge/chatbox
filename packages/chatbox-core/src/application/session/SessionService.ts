@@ -1,3 +1,4 @@
+import { validate as validateUuid } from 'uuid'
 import type { SessionSearchWindowRequest, SessionSearchCandidatesRequest } from '../../ports/session-search-source'
 import type { SessionArtifactRequest } from '../../ports/session-artifact-source'
 import type { SessionCopyRequest } from '../../ports/session-row-repository'
@@ -532,14 +533,16 @@ export class SessionService {
   async createSession(
     newSession: Omit<SessionHeader, 'id'> & { messages?: readonly Message[] },
     previousId?: string,
-    options?: { copilotName?: string }
+    options?: { copilotName?: string; requestedId?: string }
   ): Promise<SessionHeader> {
     await this.initialize()
+    if (options?.requestedId !== undefined && !validateUuid(options.requestedId))
+      throw new Error('Invalid requested session ID')
     const { messages = [], ...fields } = newSession
     const lastUsedModels = this.getLastUsedModels()
     const header: SessionHeader = {
       ...fields,
-      id: this.options.createId(),
+      id: options?.requestedId ?? this.options.createId(),
       threadName: fields.threadName ?? '',
       settings: { ...(fields.type === 'picture' ? lastUsedModels.picture : lastUsedModels.chat), ...fields.settings },
     }

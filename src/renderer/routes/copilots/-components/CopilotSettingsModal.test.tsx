@@ -16,7 +16,7 @@ vi.mock('@/hooks/useScreenChange', () => ({ useIsSmallScreen: () => false }))
 vi.mock('@/components/Image', () => ({ handleImageInputAndSave: vi.fn(), ImageInStorage: () => null }))
 vi.mock('@/adapters/CurrentBlobStorage', () => ({ currentBlobStorage: { set: vi.fn() } }))
 vi.mock('@/packages/event', () => ({ trackingEvent: vi.fn() }))
-vi.mock('@/platform', () => ({ default: { type: 'desktop' } }))
+vi.mock('@/platform', () => ({ default: { type: 'desktop', isDesktopLike: true } }))
 vi.mock('@/packages/mcp/builtin', () => ({ BUILTIN_MCP_SERVERS: [{ id: 'builtin', name: 'Builtin' }] }))
 vi.mock('@/packages/skills/controller', () => ({
   skillsController: { discoverSkills: vi.fn(async () => [{ name: 'skill-a', description: '' }]) },
@@ -117,6 +117,13 @@ describe('Copilot default model settings', () => {
     expect(screen.getByRole('textbox', { name: 'Skills for this Copilot' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'save' }))
     expect(onSave.mock.calls[0][0].toolDefaults).toEqual({ mcpServerIds: ['builtin'], enabledSkillNames: ['skill-a'] })
+  })
+
+  it('saves whether this Copilot allows sub-agents', async () => {
+    const onSave = await show(copilot)
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable sub-agents' }))
+    fireEvent.click(screen.getByRole('button', { name: 'save' }))
+    expect(onSave.mock.calls[0][0].subAgentsEnabled).toBe(true)
   })
 
   it('can return an existing Copilot to the new chat default', async () => {

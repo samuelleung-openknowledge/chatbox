@@ -36,6 +36,7 @@ import { asRecord, numberField, stringField, toTextModelOutput } from '@/package
 import { buildRunCommandTool } from '@/packages/model-calls/toolsets/run-command'
 import { remapPhantomHomePath } from '@/packages/model-calls/toolsets/sandbox-paths'
 import { getToolSet as getSessionAttachmentRagToolSet } from '@/packages/model-calls/toolsets/session-attachment-rag'
+import { buildSubAgentTools, SUB_AGENT_TOOLS } from '@/packages/model-calls/toolsets/sub-agents'
 import {
   buildViewImageToolSet,
   type ImageToolResults,
@@ -81,6 +82,7 @@ subscribeSkillsChanged(resetSkillsCache)
 
 export interface BuildToolsOptions {
   sessionId?: string
+  targetMessageId?: string
   signal?: AbortSignal
   webBrowsing: boolean
   knowledgeBase?: Pick<KnowledgeBase, 'id' | 'name'>
@@ -684,6 +686,66 @@ When you create a Git commit that includes code changes, append this exact trail
     const currentUserMessageId = fileMessages.findLast((message) => message.role === 'user')?.id
     tools.search_conversation_history = buildConversationHistorySearchTool(options.sessionId, currentUserMessageId)
     instructions += conversationHistorySearchInstructions
+  }
+
+  const child = options.sessionSettings?.subAgent
+  if (child) {
+    const allowed = new Set(child.allowedToolNames)
+    const explicitMcpNames = child.allowedToolNames.filter((name) => name.startsWith('mcp__'))
+    tools = Object.fromEntries(
+      Object.entries(tools).filter(([name]) => {
+        if ((SUB_AGENT_TOOLS as readonly string[]).includes(name)) return false
+        if (name.startsWith('mcp__')) return explicitMcpNames.length === 0 || allowed.has(name)
+        return allowed.has(name)
+      })
+    )
+    instructions += `\n## Sub-agent tool scope\nUse only the tools actually supplied in this request. You cannot create or control sub-agents.\n`
+  } else if (
+    includeAgentTools &&
+    options.sessionSettings?.subAgentsEnabled === true &&
+    options.sessionId &&
+    options.targetMessageId
+  ) {
+    const settings = settingsStore.getState().getSettings()
+    const provider = options.sessionSettings.provider
+    const modelId = options.sessionSettings.modelId
+    if (provider && modelId) {
+      const inherited = {
+        provider,
+        modelId,
+        toolNames: Object.keys(tools).filter(
+          (name) => !name.startsWith('mcp__') && !(SUB_AGENT_TOOLS as readonly string[]).includes(name)
+        ),
+        mcpServerIds: options.sessionSettings.mcpServerIds ?? [
+          ...settings.mcp.enabledBuiltinServers,
+          ...settings.mcp.servers.filter((server) => server.enabled).map((server) => server.id),
+        ],
+        skillNames: options.sessionSettings.enabledSkillNames ?? settings.skills.enabledSkillNames,
+        workingDirectories: options.sessionSettings.workingDirectories ?? [],
+        commandApprovalMode,
+      }
+      const { createSubAgentToolHost } = await import('@/packages/sub-agents/runtime')
+      const host = createSubAgentToolHost({
+        parentSessionId: options.sessionId,
+        parentMessageId: options.targetMessageId,
+        parentSettings: options.sessionSettings,
+        webBrowsing,
+        knowledgeBase,
+      })
+      const { BUILTIN_MCP_SERVERS } = await import('@/packages/mcp/builtin')
+      tools = {
+        ...tools,
+        ...buildSubAgentTools(inherited, host, {
+          mcpServers: [
+            ...BUILTIN_MCP_SERVERS.map(({ id, name }) => ({ id, name })),
+            ...settings.mcp.servers.map(({ id, name }) => ({ id, name })),
+          ],
+          skills: (await getDiscoveredSkills()).map((skill) => skill.name),
+        }),
+      }
+      instructions +=
+        '\n## Sub-agents\nYou may delegate a focused task to a sub-agent. Always supply its system prompt and first task. A child has independent context and cannot create children. After starting, use wait_sub_agent for results or approval status; use message_sub_agent to continue the same child, configure_sub_agent to adjust its next-turn settings, and stop_sub_agent to request cancellation. Give the parent only useful results. If a child is awaiting_user, do not claim it finished: tell the user to open the child conversation using Open sub-agent in the work timeline and review the pending action, then ask the user to return and tell you to check the child. Never poll repeatedly while waiting for human approval.\n'
+    }
   }
 
   if (Object.keys(tools).length > 0) {

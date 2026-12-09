@@ -114,6 +114,26 @@ vi.mock('@/analytics/agent-mode', () => ({
   trackAgentModeFullAccessBypass: (...args: unknown[]) => trackAgentModeFullAccessBypassMock(...args),
 }))
 
+vi.mock('@/packages/sub-agents/runtime', () => ({
+  createSubAgentToolHost: () => ({
+    start: vi.fn(),
+    wait: vi.fn(),
+    status: vi.fn(),
+    stop: vi.fn(),
+    getPreferences: vi.fn(),
+    configure: vi.fn(),
+    message: vi.fn(),
+  }),
+}))
+vi.mock('@/packages/mcp/builtin', () => ({ BUILTIN_MCP_SERVERS: [] }))
+
+vi.mock('@/packages/mcp/session-tools', () => ({
+  prepareSessionMCPTools: vi.fn(async () => ({
+    mcp__one__read: { execute: async () => ({}) },
+    mcp__one__write: { execute: async () => ({}) },
+  })),
+}))
+
 vi.mock('@/packages/mcp/controller', () => ({
   mcpController: {
     getAvailableTools: () => ({
@@ -332,6 +352,84 @@ beforeEach(async () => {
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('buildToolsForSession', () => {
+  test('exposes delegation only to enabled parents, never to a child', async () => {
+    getSettingsMock.mockReturnValue({
+      skills: { enabledSkillNames: [] },
+      mcp: { servers: [], enabledBuiltinServers: [] },
+    })
+    const parentSettings = { provider: 'provider', modelId: 'model', subAgentsEnabled: true }
+    const base = {
+      sessionId: 'parent',
+      targetMessageId: 'parent-message',
+      webBrowsing: false,
+      messages: [],
+      agentMode: 'on' as const,
+    }
+    const parent = await buildToolsForSession(createMockModel(), { ...base, sessionSettings: parentSettings })
+    expect(parent.tools.start_sub_agent).toBeDefined()
+    expect(parent.tools.wait_sub_agent).toBeDefined()
+    expect(parent.tools.message_sub_agent).toBeDefined()
+    expect(parent.tools.status_sub_agent).toBeDefined()
+    expect(parent.tools.configure_sub_agent).toBeDefined()
+    expect(parent.tools.stop_sub_agent).toBeDefined()
+    const disabled = await buildToolsForSession(createMockModel(), {
+      ...base,
+      sessionSettings: { ...parentSettings, subAgentsEnabled: false },
+    })
+    expect(disabled.tools.start_sub_agent).toBeUndefined()
+    const child = await buildToolsForSession(createMockModel(), {
+      ...base,
+      sessionSettings: {
+        ...parentSettings,
+        subAgent: {
+          parentSessionId: 'parent',
+          parentToolCallId: 'call',
+          requestFingerprint: 'hash',
+          systemPrompt: 'child',
+          allowedToolNames: ['read_file', 'start_sub_agent'],
+        },
+      },
+    })
+    expect(child.tools.start_sub_agent).toBeUndefined()
+    expect(child.tools.wait_sub_agent).toBeUndefined()
+    expect(child.tools.message_sub_agent).toBeUndefined()
+    expect(child.tools.status_sub_agent).toBeUndefined()
+    expect(child.tools.configure_sub_agent).toBeUndefined()
+    expect(child.tools.stop_sub_agent).toBeUndefined()
+    expect(child.tools.save_memory).toBeUndefined()
+  })
+
+  test('applies child tool allowlists and can narrow individual MCP tools', async () => {
+    getSettingsMock.mockReturnValue({
+      skills: { enabledSkillNames: [] },
+      mcp: { servers: [], enabledBuiltinServers: [] },
+    })
+    const settings = {
+      provider: 'provider',
+      modelId: 'model',
+      mcpServerIds: ['one'],
+      subAgent: {
+        parentSessionId: 'parent',
+        parentToolCallId: 'call',
+        requestFingerprint: 'hash',
+        systemPrompt: 'child',
+        allowedToolNames: ['read_file', 'mcp__one__read'],
+      },
+    }
+    const child = await buildToolsForSession(createMockModel(), {
+      sessionId: 'child',
+      signal: new AbortController().signal,
+      webBrowsing: false,
+      messages: [],
+      agentMode: 'on',
+      sessionSettings: settings,
+    })
+    expect(child.tools.mcp__one__read).toBeDefined()
+    expect(child.tools.mcp__one__write).toBeUndefined()
+    expect(child.tools.start_sub_agent).toBeUndefined()
+    expect(child.tools.load_skill).toBeUndefined()
+  })
+
   test('agentMode="off" — no skills tools, no sandbox tools in result', async () => {
     const model = createMockModel()
     const options: BuildToolsOptions = {

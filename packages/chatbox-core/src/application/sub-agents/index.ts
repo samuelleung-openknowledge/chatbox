@@ -1,0 +1,15 @@
+export {
+  getSubAgentPermissionExpansion,
+  resolveSubAgentPreferences,
+  type SubAgentCaller,
+  SubAgentCoordinator,
+  type SubAgentHost,
+  type SubAgentMessage,
+  type SubAgentOverrides,
+  type SubAgentPreferences,
+  type SubAgentRequest,
+  type SubAgentSnapshot,
+  type SubAgentState,
+  type SubAgentTurn,
+  subAgentRequestFingerprint,
+} from './coordinator'

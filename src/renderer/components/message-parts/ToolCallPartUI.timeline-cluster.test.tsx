@@ -2,7 +2,7 @@
 
 import { MantineProvider } from '@mantine/core'
 import type { Message, MessageContentParts, MessageTextPart, MessageToolCallPart } from '@shared/types'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('i18next', async (importOriginal) => ({
@@ -17,6 +17,15 @@ vi.mock('react-i18next', async (importOriginal) => ({
     i18n: { language: 'en' },
   }),
 }))
+
+const subAgentNavigation = vi.hoisted(() => ({
+  header: vi.fn(),
+  switchSession: vi.fn(),
+}))
+vi.mock('@/app/renderer-application', () => ({
+  rendererApplication: { sessions: { getSessionHeader: subAgentNavigation.header } },
+}))
+vi.mock('@/stores/session/crud', () => ({ switchCurrentSession: subAgentNavigation.switchSession }))
 
 vi.mock('@/components/chat/ImageGenerationResultGallery', () => ({
   ImageGenerationResultGallery: () => null,
@@ -53,6 +62,7 @@ vi.mock('@/stores/uiStore', () => ({
 }))
 
 import { type StepTimelinePart, StepTimelineUI } from './StepTimelineUI'
+import { ToolCallPartUI } from './ToolCallPartUI'
 
 type MessageTimelinePart = MessageContentParts[number]
 
@@ -76,6 +86,67 @@ function narration(text: string): MessageTextPart {
 function owningMessage(contentParts: MessageContentParts): Message {
   return { id: 'msg-1', role: 'assistant', contentParts } as Message
 }
+
+describe('sub-agent navigation', () => {
+  it('shows unknown usage separately from reported token usage', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    })
+    const id = 'e46ab0ec-3402-5f54-8c84-70efb8f74ff9'
+    const part = (result: unknown) => toolCall({ toolName: 'wait_sub_agent', result })
+    const { rerender } = render(
+      <MantineProvider>
+        <ToolCallPartUI part={part({ subAgentId: id, usageStatus: 'unknown' })} sessionId="parent" />
+      </MantineProvider>
+    )
+    expect(screen.getByText('Sub-agent latest turn usage unknown')).toBeTruthy()
+    rerender(
+      <MantineProvider>
+        <ToolCallPartUI
+          part={part({ subAgentId: id, usageStatus: 'reported', usage: { totalTokens: 13 } })}
+          sessionId="parent"
+        />
+      </MantineProvider>
+    )
+    expect(screen.getByText('Sub-agent latest turn tokens: 13')).toBeTruthy()
+    cleanup()
+  })
+
+  it('opens only a child owned by the current parent conversation', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    })
+    const id = 'e46ab0ec-3402-5f54-8c84-70efb8f74ff9'
+    subAgentNavigation.header.mockResolvedValue({ header: { settings: { subAgent: { parentSessionId: 'parent' } } } })
+    render(
+      <MantineProvider>
+        <ToolCallPartUI
+          part={toolCall({ toolName: 'start_sub_agent', result: { subAgentId: id } })}
+          sessionId="parent"
+        />
+      </MantineProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open sub-agent' }))
+    await waitFor(() => expect(subAgentNavigation.switchSession).toHaveBeenCalledWith(id))
+    cleanup()
+    subAgentNavigation.switchSession.mockClear()
+    subAgentNavigation.header.mockResolvedValue({ header: { settings: { subAgent: { parentSessionId: 'other' } } } })
+    render(
+      <MantineProvider>
+        <ToolCallPartUI
+          part={toolCall({ toolName: 'start_sub_agent', result: { subAgentId: id } })}
+          sessionId="parent"
+        />
+      </MantineProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open sub-agent' }))
+    await waitFor(() => expect(subAgentNavigation.header).toHaveBeenCalledTimes(2))
+    expect(subAgentNavigation.switchSession).not.toHaveBeenCalled()
+    cleanup()
+  })
+})
 
 describe('StepTimelineUI folded runs', () => {
   it('does not transfer an expanded run to different tool calls at the same position', () => {
