@@ -1,9 +1,18 @@
 import { SettingsSchema } from '@chatbox/core/domain/settings/settings-schema'
 import { describe, expect, it } from 'vitest'
-import { isMobileSkillEnabled, mobileSkillLabels } from './skill-settings'
+import { isMobileSkillEnabled, mobileSkillLabels, mobileSkillPreferencesForSession } from './skill-settings'
 
 const schema = SettingsSchema.pick({ mobileSkillPreferences: true })
 describe('mobile skill settings persistence', () => {
+  it('uses session selections independently, including explicit none', () => {
+    const global = { documents: true, spreadsheets: true }
+    expect(mobileSkillPreferencesForSession(undefined, global)).toBe(global)
+    const selected = mobileSkillPreferencesForSession(['spreadsheets'], global)
+    expect(isMobileSkillEnabled('spreadsheets', selected)).toBe(true)
+    expect(isMobileSkillEnabled('documents', selected)).toBe(false)
+    expect(isMobileSkillEnabled('websites', mobileSkillPreferencesForSession([], global))).toBe(false)
+    expect(global.documents).toBe(true)
+  })
   it('preserves explicit choices across serialization while applying defaults to absent choices', () => {
     const settings = schema.parse({ mobileSkillPreferences: { spreadsheets: true, documents: false } })
     const restored = schema.parse(JSON.parse(JSON.stringify(settings)))

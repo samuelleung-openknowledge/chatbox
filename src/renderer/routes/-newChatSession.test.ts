@@ -3,6 +3,7 @@ import {
   applyCopilotModelToNewSession,
   applyCopilotToNewSession,
   clearCopilotFromNewSession,
+  getCopilotToolDefaults,
   getNewChatAssistantFields,
 } from './-newChatSession'
 
@@ -84,6 +85,27 @@ describe('new Copilot conversation identity', () => {
         defaultModel: { provider: 'new', modelId: 'model' },
       })
     ).toBe(draft)
+  })
+
+  it('snapshots inherited or custom tool defaults without sharing arrays', () => {
+    const inherited = { mcpServerIds: ['global'], enabledSkillNames: ['global-skill'] }
+    const legacy = getCopilotToolDefaults(copilot, inherited)
+    expect(legacy).toEqual(inherited)
+    legacy.mcpServerIds.push('other')
+    expect(inherited.mcpServerIds).toEqual(['global'])
+    const custom = { ...copilot, toolDefaults: { mcpServerIds: [], enabledSkillNames: ['chosen'] } }
+    const result = getCopilotToolDefaults(custom, inherited)
+    expect(result).toEqual({ mcpServerIds: [], enabledSkillNames: ['chosen'] })
+    result.enabledSkillNames.push('other')
+    expect(custom.toolDefaults.enabledSkillNames).toEqual(['chosen'])
+  })
+
+  it('fails closed for malformed explicit tool selections', () => {
+    const inherited = { mcpServerIds: ['global'], enabledSkillNames: ['global-skill'] }
+    expect(getCopilotToolDefaults({ toolDefaults: { mcpServerIds: 'bad' } } as never, inherited)).toEqual({
+      mcpServerIds: [],
+      enabledSkillNames: ['global-skill'],
+    })
   })
 
   it('clears Copilot identity without renaming the conversation', () => {

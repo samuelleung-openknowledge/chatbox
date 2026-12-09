@@ -11,6 +11,7 @@ import MCPStatus from '@/components/mcp/MCPStatus'
 import { SettingRow, SettingsListItem, SettingsSection } from '@/components/settings/SettingsLayout'
 import { useMCPServerStatus, useToggleMCPServer } from '@/hooks/mcp'
 import { mcpController } from '@/packages/mcp/controller'
+import { forgetSessionMCPServer, isSessionMCPServerRetained } from '@/packages/mcp/session-tools'
 import type { MCPServerConfig } from '@/packages/mcp/types'
 import { toastError } from '@/packages/toast'
 import platform from '@/platform'
@@ -122,7 +123,7 @@ const CustomServersSection: FC<Props> = (props) => {
         draft.mcp.servers.push(config)
       }
     })
-    mcpController.updateServer(config)
+    mcpController.updateServer(isSessionMCPServerRetained(config.id) ? { ...config, enabled: true } : config)
     if (modal?.mode === 'add') {
       toast.success(t('MCP server added'))
     }
@@ -137,6 +138,7 @@ const CustomServersSection: FC<Props> = (props) => {
       draft.mcp.servers = draft.mcp.servers.filter((s) => s.id !== id)
       delete draft.mcp.oauth?.[id]
     })
+    forgetSessionMCPServer(id)
     mcpController.stopServer(id)
     setModal(null)
   }

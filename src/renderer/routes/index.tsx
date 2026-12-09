@@ -1,5 +1,6 @@
 import NiceModal from '@ebay/nice-modal-react'
 import { ActionIcon, Avatar, Box, Divider, Flex, ScrollArea, Space, Stack, Text } from '@mantine/core'
+import { isMobileSkillEnabled, MOBILE_SKILL_IDS } from '@shared/mobile-work/skill-settings'
 import {
   type AgentModeEntry,
   type CopilotDetail,
@@ -33,6 +34,7 @@ import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import useVersion from '@/hooks/useVersion'
 import * as remote from '@/packages/remote'
+import platform from '@/platform'
 import { router } from '@/router'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { resolveChatboxLicenseDefaultModel } from '@/stores/defaultChatModel'
@@ -51,6 +53,7 @@ import {
   applyCopilotModelToNewSession,
   applyCopilotToNewSession,
   clearCopilotFromNewSession,
+  getCopilotToolDefaults,
   getNewChatAssistantFields,
 } from './-newChatSession'
 
@@ -241,6 +244,28 @@ function Index() {
     setSession((old) => applyCopilotModelToNewSession(old, selectedCopilot))
   }, [selectedCopilot, selectedCopilotId])
 
+  const appliedCopilotToolsId = useRef<string | null>(null)
+  useEffect(() => {
+    if (appliedCopilotToolsId.current && appliedCopilotToolsId.current !== selectedCopilotId) {
+      appliedCopilotToolsId.current = null
+      setNewSessionState((old) => ({ ...old, mcpServerIds: undefined, enabledSkillNames: undefined }))
+    }
+    if (!selectedCopilot || selectedCopilot.id !== selectedCopilotId || appliedCopilotToolsId.current) return
+    appliedCopilotToolsId.current = selectedCopilot.id
+    const global = settingsStore.getState().getSettings()
+    const defaults = getCopilotToolDefaults(selectedCopilot, {
+      mcpServerIds: [
+        ...global.mcp.enabledBuiltinServers,
+        ...global.mcp.servers.filter((server) => server.enabled).map((server) => server.id),
+      ],
+      enabledSkillNames:
+        platform.type === 'mobile'
+          ? MOBILE_SKILL_IDS.filter((name) => isMobileSkillEnabled(name, global.mobileSkillPreferences))
+          : global.skills.enabledSkillNames,
+    })
+    setNewSessionState((old) => ({ ...old, ...defaults }))
+  }, [selectedCopilot, selectedCopilotId, setNewSessionState])
+
   useEffect(() => {
     if (!selectedCopilot) return
     setSession((old) => applyCopilotToNewSession(old, selectedCopilot))
@@ -296,6 +321,10 @@ function Index() {
             ...(newSessionState.localWorkCapabilities !== undefined
               ? { localWorkCapabilities: newSessionState.localWorkCapabilities }
               : {}),
+            ...(newSessionState.mcpServerIds !== undefined ? { mcpServerIds: [...newSessionState.mcpServerIds] } : {}),
+            ...(newSessionState.enabledSkillNames !== undefined
+              ? { enabledSkillNames: [...newSessionState.enabledSkillNames] }
+              : {}),
             // Working directories bound while the chat was still "new" (not yet persisted),
             // falling back to the remembered default from earlier chats.
             ...(effectiveWorkingDirectories?.length ? { workingDirectories: effectiveWorkingDirectories } : {}),
@@ -330,6 +359,8 @@ function Index() {
       }
       if (
         newSessionState.localWorkCapabilities !== undefined ||
+        newSessionState.mcpServerIds !== undefined ||
+        newSessionState.enabledSkillNames !== undefined ||
         newSessionState.knowledgeBase ||
         newSessionState.workingDirectories !== undefined ||
         newSessionState.agentFullAccess ||
@@ -363,6 +394,8 @@ function Index() {
       folderId,
       addSessionKnowledgeBase,
       newSessionState.localWorkCapabilities,
+      newSessionState.mcpServerIds,
+      newSessionState.enabledSkillNames,
       newSessionState.knowledgeBase,
       newSessionState.workingDirectories,
       newSessionState.agentFullAccess,

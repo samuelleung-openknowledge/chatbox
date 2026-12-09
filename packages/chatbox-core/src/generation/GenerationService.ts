@@ -310,6 +310,8 @@ export interface GenerationHostPort {
   markFirstSuccessfulChatCompleted(): void
   afterMessageGenerated(sessionId: string, message: Message): void
   afterMessageFailed(sessionId: string, message: Message): void
+  /** Release host-owned tools tied to this generation or resumed tool batch. */
+  releaseToolScope?(signal: AbortSignal): Promise<void> | void
   now(): number
 }
 
@@ -481,6 +483,9 @@ export class GenerationService<TContext> {
     let targetMessage = initialTargetMessage
     const finishRuntime = () => {
       this.dependencies.runtime.finishActive(sessionId, generationMessageId, runtimeState)
+      try {
+        void Promise.resolve(host.releaseToolScope?.(controller.signal)).catch(() => {})
+      } catch {}
       const settledAt = host.now()
       try {
         void Promise.resolve(
@@ -1533,6 +1538,8 @@ export class GenerationService<TContext> {
       if (!hasPausedToolCallPart(failedMessage)) {
         this.dependencies.runtime.clear(sessionId, messageId, runtimeState)
       }
+    } finally {
+      await host.releaseToolScope?.(controller.signal)
     }
   }
 
@@ -1689,6 +1696,7 @@ export class GenerationService<TContext> {
         )
       } finally {
         this.dependencies.runtime.clear(sessionId, messageId, retryRuntime)
+        await host.releaseToolScope?.(retryRuntime.abortController.signal)
       }
       return
     }

@@ -8,6 +8,14 @@ export const MOBILE_SKILL_IDS = [
 export type MobileSkillId = (typeof MOBILE_SKILL_IDS)[number]
 export type MobileSkillPreferences = Partial<Record<MobileSkillId, boolean>>
 
+export function mobileSkillPreferencesForSession(
+  enabledNames: readonly string[] | undefined,
+  fallback: MobileSkillPreferences | undefined
+): MobileSkillPreferences | undefined {
+  if (enabledNames === undefined) return fallback
+  return Object.fromEntries(MOBILE_SKILL_IDS.map((id) => [id, enabledNames.includes(id)])) as MobileSkillPreferences
+}
+
 export function isMobileSkillEnabled(name: MobileSkillId, preferences?: MobileSkillPreferences): boolean {
   return preferences?.[name] ?? (name !== 'spreadsheets' && name !== 'presentations')
 }

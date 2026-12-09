@@ -146,6 +146,7 @@ import { getComposerPlaceholder, getSubmitAction, getSubmitControl } from './sub
 import TokenCountMenu from './TokenCountMenu'
 import { useModelToolCapabilities } from './useModelToolCapabilities'
 import { useReasoningControlState } from './useReasoningControlState'
+import { useSessionToolPreferences } from './useSessionToolPreferences'
 import { useThreadCreation } from './useThreadCreation'
 import { WebSearchUnavailableBanner } from './WebSearchUnavailableBanner'
 import WorkModeStatusRow from './WorkModeStatusRow'
@@ -275,7 +276,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
     const latestInputRef = useRef('')
     const [hasTextContent, setHasTextContent] = useState(false)
     const draftMessageIdRef = useRef<string | undefined>(undefined)
-    const enabledSkillNames = useSettingsStore((state) => state.skills.enabledSkillNames)
+    const { enabledSkillNames } = useSessionToolPreferences(currentSessionId || 'new')
     const [inputSkills, setInputSkills] = useState<Array<{ name: string; description: string }>>([])
     const [inputSkillsLoading, setInputSkillsLoading] = useState(false)
     const [skillCommandQuery, setSkillCommandQuery] = useState<string | null>(null)

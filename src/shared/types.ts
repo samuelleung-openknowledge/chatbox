@@ -98,6 +98,8 @@ export interface CopilotDetail {
   prompt: string
   /** Optional model copied into a new conversation; existing conversations remain independent. */
   defaultModel?: { provider: string; modelId: string }
+  /** Undefined follows the global selection; an empty array explicitly selects none. */
+  toolDefaults?: { mcpServerIds?: string[]; enabledSkillNames?: string[] }
   picUrl?: string // Deprecated
   avatar?: ImageSource
   backgroundImage?: ImageSource

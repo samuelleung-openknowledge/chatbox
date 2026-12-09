@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { RecordOrder } from './records'
-import { toBackupSession } from './schema'
+import { parseBackupRecord, toBackupSession } from './schema'
 import type { BackupBusinessRecord, BackupImportIssueReporter, BackupManifest, BackupWorkspace } from './types'
 
 const manifest: BackupManifest = {
@@ -167,6 +167,19 @@ it('retains import header deduplication and delegates owned row validation to th
 })
 
 describe('backup session header', () => {
+  it('retains session-level MCP and Skill selections in a portable record', () => {
+    const record = {
+      id: 'session-1',
+      name: 'Tools',
+      activeThreadId: 'thread-1',
+      storageFormat: 'rows' as const,
+      settings: { mcpServerIds: ['one'], enabledSkillNames: [] },
+    }
+    const portable = toBackupSession(record)
+    expect(parseBackupRecord({ type: 'session', session: portable })).toMatchObject({
+      session: { settings: { mcpServerIds: ['one'], enabledSkillNames: [] } },
+    })
+  })
   it('carries the session assistant name and omits it for sessions without one', () => {
     const record = {
       id: 'session-1',

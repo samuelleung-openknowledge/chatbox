@@ -9,6 +9,7 @@ import {
 import type { LoggerPort, SessionContextSource } from '@chatbox/core/ports'
 import { buildContext } from '@shared/context'
 import { workModelDisclosure } from '@shared/mobile-work/model-disclosure'
+import { mobileSkillPreferencesForSession } from '@shared/mobile-work/skill-settings'
 import type { Message, SessionPromptContextSnapshot, SessionSettings } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
 import { combineMemoryStateTokens } from '@shared/types/agent-persona'
@@ -124,14 +125,24 @@ async function buildToolsForPausedToolCall(
     const { capacitorWorkMode, buildMobileWebTools, capacitorImageTools } = await import(
       '@/packages/mobile-work-mode/runtime'
     )
-    const mcp = await prepareMobileMCPTools({ enabled: true, model, settings: settingsService.getSettings(), signal })
+    const mcp = await prepareMobileMCPTools({
+      enabled: true,
+      model,
+      settings: settingsService.getSettings(),
+      selectedServerIds: settings.mcpServerIds,
+      sessionId: session.id,
+      signal,
+    })
     const web = buildMobileWebTools(model, getSessionWebBrowsing(session.id, settings.provider))
     return (
       await capacitorWorkMode.createTools(
         {
           sessionId: session.id,
           capabilities: settings.localWorkCapabilities,
-          skillPreferences: settingsService.getSettings().mobileSkillPreferences,
+          skillPreferences: mobileSkillPreferencesForSession(
+            settings.enabledSkillNames,
+            settingsService.getSettings().mobileSkillPreferences
+          ),
           ...workModelDisclosure(settings, settingsService.getSettings()),
           signal,
         },
@@ -188,6 +199,7 @@ async function buildToolsForPausedToolCall(
 
   const { tools } = await buildToolsForSession(model, {
     sessionId: session.id,
+    signal,
     webBrowsing,
     knowledgeBase,
     messages: promptMessages,
@@ -378,6 +390,10 @@ const dependencies: GenerationServiceDependencies<ModelDependencies> = {
     },
     createPictureStorageKey: (sessionId, messageId) => StorageKeyGenerator.picture(`${sessionId}:${messageId}`),
     markFirstSuccessfulChatCompleted: () => markFirstSuccessfulChatCompleted(),
+    releaseToolScope: async (signal) => {
+      const { releaseSessionMCPTools } = await import('@/packages/mcp/session-tools')
+      await releaseSessionMCPTools(signal)
+    },
     afterMessageGenerated: (sessionId, message) => {
       appleAppStore.tickAfterMessageGenerated()
       markSessionReplyCompleted(sessionId, message)

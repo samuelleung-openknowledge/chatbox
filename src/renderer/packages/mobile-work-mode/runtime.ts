@@ -6,6 +6,7 @@ import {
 import { throwIfWorkAborted } from '@shared/mobile-work/abort'
 import { LocalWorkMode, WORK_INSTRUCTIONS } from '@shared/mobile-work/LocalWorkMode'
 import { workModelDisclosure } from '@shared/mobile-work/model-disclosure'
+import { mobileSkillPreferencesForSession } from '@shared/mobile-work/skill-settings'
 import { buildLocalViewImage } from '@shared/mobile-work/view-image'
 import { workspaceInputPath } from '@shared/mobile-work/workspace-inputs'
 import type { ModelInterface } from '@shared/models/types'
@@ -92,6 +93,8 @@ export async function prepareCapacitorWorkMode(
     enabled: true,
     model: request.model,
     settings: request.globalSettings,
+    selectedServerIds: request.settings.mcpServerIds,
+    sessionId: request.session.id,
     signal: request.signal,
   })
   const web = buildMobileWebTools(request.model, request.webBrowsing)
@@ -100,7 +103,10 @@ export async function prepareCapacitorWorkMode(
     {
       sessionId: request.session.id,
       capabilities: request.settings.localWorkCapabilities,
-      skillPreferences: request.globalSettings.mobileSkillPreferences,
+      skillPreferences: mobileSkillPreferencesForSession(
+        request.settings.enabledSkillNames,
+        request.globalSettings.mobileSkillPreferences
+      ),
       ...workModelDisclosure(request.settings, request.globalSettings),
       signal: request.signal,
     },

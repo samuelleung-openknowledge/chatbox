@@ -26,6 +26,24 @@ test('SessionSettingsSchema preserves the largest effective memory state token',
   expect(parsed.sessionPromptContextSnapshot?.memoryStateToken).toBe(effectiveToken)
 })
 
+describe('SessionSettingsSchema tool selections', () => {
+  test('missing selections preserve legacy inheritance and explicit empty lists survive', () => {
+    const legacy = SessionSettingsSchema.parse({})
+    expect(legacy.mcpServerIds).toBeUndefined()
+    expect(legacy.enabledSkillNames).toBeUndefined()
+    expect(SessionSettingsSchema.parse({ mcpServerIds: [], enabledSkillNames: [] })).toMatchObject({
+      mcpServerIds: [],
+      enabledSkillNames: [],
+    })
+  })
+  test('invalid explicit selections fail closed', () => {
+    expect(SessionSettingsSchema.parse({ mcpServerIds: 'bad', enabledSkillNames: [42] })).toMatchObject({
+      mcpServerIds: [],
+      enabledSkillNames: [],
+    })
+  })
+})
+
 describe('SessionSettingsSchema max output tokens', () => {
   test.each([0, -1, 0.5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
     'treats %s as unset',

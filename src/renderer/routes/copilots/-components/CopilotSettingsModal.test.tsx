@@ -16,6 +16,20 @@ vi.mock('@/hooks/useScreenChange', () => ({ useIsSmallScreen: () => false }))
 vi.mock('@/components/Image', () => ({ handleImageInputAndSave: vi.fn(), ImageInStorage: () => null }))
 vi.mock('@/adapters/CurrentBlobStorage', () => ({ currentBlobStorage: { set: vi.fn() } }))
 vi.mock('@/packages/event', () => ({ trackingEvent: vi.fn() }))
+vi.mock('@/platform', () => ({ default: { type: 'desktop' } }))
+vi.mock('@/packages/mcp/builtin', () => ({ BUILTIN_MCP_SERVERS: [{ id: 'builtin', name: 'Builtin' }] }))
+vi.mock('@/packages/skills/controller', () => ({
+  skillsController: { discoverSkills: vi.fn(async () => [{ name: 'skill-a', description: '' }]) },
+}))
+vi.mock('@/stores/settingsStore', () => ({
+  useMcpSettings: () => ({
+    enabledBuiltinServers: ['builtin'],
+    servers: [{ id: 'custom', name: 'Custom', enabled: false }],
+  }),
+  useSettingsStore: (
+    select: (s: { skills: { enabledSkillNames: string[] }; mobileSkillPreferences: undefined }) => unknown
+  ) => select({ skills: { enabledSkillNames: ['skill-a'] }, mobileSkillPreferences: undefined }),
+}))
 vi.mock('@/storage/StoreStorage', () => ({ StorageKeyGenerator: { picture: (key: string) => key } }))
 vi.mock('./CopilotMemoriesList', () => ({ CopilotMemoriesList: () => null }))
 vi.mock('@/components/ModelSelectorV2', () => ({
@@ -93,6 +107,16 @@ describe('Copilot default model settings', () => {
         defaultModel: { provider: 'test-provider', modelId: 'test-model' },
       })
     )
+  })
+
+  it('saves independent MCP and Skill defaults without changing global selections', async () => {
+    const onSave = await show(copilot)
+    fireEvent.click(screen.getByRole('switch', { name: 'Use custom MCP defaults' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Use custom Skill defaults' }))
+    expect(screen.getByRole('textbox', { name: 'MCP servers for this Copilot' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Skills for this Copilot' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'save' }))
+    expect(onSave.mock.calls[0][0].toolDefaults).toEqual({ mcpServerIds: ['builtin'], enabledSkillNames: ['skill-a'] })
   })
 
   it('can return an existing Copilot to the new chat default', async () => {

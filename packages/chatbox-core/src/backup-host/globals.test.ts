@@ -68,7 +68,13 @@ function appendCopilot(globals: ImportedGlobals) {
 describe('backup global restore policies', () => {
   it('preserves a Copilot default model when exporting and restoring its global record', async () => {
     const source = new InMemoryKeyValueStorage()
-    const copilot = { id: 'tutor', name: 'Tutor', prompt: 'Help', defaultModel: { provider: 'p', modelId: 'm' } }
+    const copilot = {
+      id: 'tutor',
+      name: 'Tutor',
+      prompt: 'Help',
+      defaultModel: { provider: 'p', modelId: 'm' },
+      toolDefaults: { mcpServerIds: ['server'], enabledSkillNames: ['skill'] },
+    }
     await source.set(GLOBAL_KEYS.copilots, [copilot])
     const records = []
     for await (const record of exportGlobals({ storage: source } as unknown as BackupHostOptions, {

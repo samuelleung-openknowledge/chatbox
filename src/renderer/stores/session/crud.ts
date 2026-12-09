@@ -41,6 +41,8 @@ export async function deleteSession(sessionId: string): Promise<void> {
     rendererApplication.generationRuntime.clearSessionStop(sessionId)
   }
   clearSessionGenerationStopOperations(sessionId)
+  const { setSessionMCPSelection } = await import('@/packages/mcp/session-tools')
+  setSessionMCPSelection(sessionId, undefined)
   await clearMessageQueues([sessionId])
 }
 
@@ -53,9 +55,11 @@ export async function deleteSessions(sessionIds: string[]): Promise<void> {
   } finally {
     for (const id of sessionIds) rendererApplication.generationRuntime.clearSessionStop(id)
   }
+  const { setSessionMCPSelection } = await import('@/packages/mcp/session-tools')
   for (const sessionId of sessionIds) {
     rendererApplication.generationRuntime.clearSessionStop(sessionId)
     clearSessionGenerationStopOperations(sessionId)
+    setSessionMCPSelection(sessionId, undefined)
   }
   await clearMessageQueues(sessionIds)
 }

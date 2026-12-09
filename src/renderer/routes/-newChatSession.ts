@@ -42,6 +42,27 @@ export function applyCopilotModelToNewSession(
   return { ...session, settings: { ...session.settings, provider: model.provider, modelId: model.modelId } }
 }
 
+/** Copy independent lists; malformed explicit lists select nothing rather than inheriting more access. */
+export function getCopilotToolDefaults(
+  copilot: Pick<CopilotDetail, 'id' | 'toolDefaults'>,
+  inherited: { mcpServerIds: string[]; enabledSkillNames: string[] }
+): { mcpServerIds: string[]; enabledSkillNames: string[] } {
+  const defaults = copilot.toolDefaults
+  const copy = (value: unknown, fallback: string[]): string[] =>
+    value === undefined
+      ? [...fallback]
+      : Array.isArray(value) && value.every((item) => typeof item === 'string')
+        ? [...value]
+        : []
+  if (defaults !== undefined && (!defaults || typeof defaults !== 'object' || Array.isArray(defaults))) {
+    return { mcpServerIds: [], enabledSkillNames: [] }
+  }
+  return {
+    mcpServerIds: copy(defaults?.mcpServerIds, inherited.mcpServerIds),
+    enabledSkillNames: copy(defaults?.enabledSkillNames, inherited.enabledSkillNames),
+  }
+}
+
 export function clearCopilotFromNewSession(session: SessionHeader): SessionHeader {
   return {
     ...session,

@@ -44,10 +44,9 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackAgentModeSelect, trackSmartSwitchingClick, trackWebSearchClick } from '@/analytics/agent-mode'
-import { rendererApplication } from '@/app/renderer-application'
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
 import { useKnowledgeBases } from '@/hooks/knowledge-base'
-import { useMCPServerStatus, useToggleMCPServer } from '@/hooks/mcp'
+import { useMCPServerStatus } from '@/hooks/mcp'
 import { useSessionPresentation } from '@/hooks/useSessionPresentation'
 import { GLASS_SURFACE_CLASS, GLASS_TINT_CLASS } from '@/lib/glass-surface'
 import { navigateToSettings } from '@/modals/settings-navigation'
@@ -74,6 +73,7 @@ import {
   useCommandApprovalModeState,
   useWorkingDirectoriesState,
 } from './useAgentModeSettingsState'
+import { useSessionToolPreferences } from './useSessionToolPreferences'
 
 function isNestedRowControlEvent(event: { target: EventTarget | null }) {
   return event.target instanceof Element && Boolean(event.target.closest('[data-row-control]'))
@@ -140,7 +140,7 @@ const MCPServerItem: FC<{
   disabled?: boolean
   onEnabledChange: (id: string, enabled: boolean) => void
 }> = ({ id, name, enabled, disabled = false, onEnabledChange }) => {
-  const status = useMCPServerStatus(id)
+  const globalStatus = useMCPServerStatus(id)
   return (
     <Flex
       justify="space-between"
@@ -152,13 +152,13 @@ const MCPServerItem: FC<{
       }`}
     >
       <Flex gap="xs" align="center">
-        <MCPStatus status={status} />
+        <MCPStatus status={globalStatus ?? null} />
         <Text size="sm">{name}</Text>
       </Flex>
       <Switch
         checked={enabled}
         size="xs"
-        disabled={disabled || status?.state === 'starting' || status?.state === 'stopping'}
+        disabled={disabled}
         onChange={(e) => onEnabledChange(id, e.currentTarget.checked)}
       />
     </Flex>
@@ -255,8 +255,11 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
   // MCP state
   const mcp = useMcpSettings()
   const isPremium = useAutoValidate()
-  const onMCPEnabledChange = useToggleMCPServer()
-  const enabledMCPCount = mcp.servers.filter((s) => s.enabled).length + mcp.enabledBuiltinServers.length
+  const toolPreferences = useSessionToolPreferences(sessionId)
+  const onMCPEnabledChange = (id: string, enabled: boolean) => {
+    void toolPreferences.setMcpEnabled(id, enabled).catch(() => toastActions.add(t('Failed to save settings')))
+  }
+  const enabledMCPCount = toolPreferences.mcpServerIds.length
 
   // Knowledge Base state
   const { data: knowledgeBases } = useKnowledgeBases(featureFlags.knowledgeBase)
@@ -265,7 +268,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
   const [skills, setSkills] = useState<Array<{ name: string; description: string }>>([])
   const [skillsLoading, setSkillsLoading] = useState(false)
   const [skillsVersion, setSkillsVersion] = useState(0)
-  const enabledSkillNames = useSettingsStore((s) => s.skills.enabledSkillNames)
+  const enabledSkillNames = toolPreferences.enabledSkillNames
 
   const loadSkills = useCallback(async () => {
     setSkillsLoading(true)
@@ -291,9 +294,14 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
     })
   }, [])
 
-  const enabledSkills = useMemo(
-    () => skills.filter((s) => enabledSkillNames.includes(s.name)),
-    [skills, enabledSkillNames]
+  const displaySkills = useMemo(
+    () => [
+      ...skills.map((skill) => ({ ...skill, unavailable: false })),
+      ...enabledSkillNames
+        .filter((name) => !skills.some((skill) => skill.name === name))
+        .map((name) => ({ name, description: t('Unavailable') || 'Unavailable', unavailable: true })),
+    ],
+    [skills, enabledSkillNames, t]
   )
 
   const [pendingMode, setPendingMode] = useState<AgentModeValue | null>(null)
@@ -826,13 +834,16 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
       return (
         <>
           <SubPanelHeader title="Skills" settingsPath="/skills" disabled={workModeCapabilitiesDisabled} />
+          <Text size="xs" c="dimmed" px="sm">
+            {t('Skill choices apply to this chat.')}
+          </Text>
           <Divider my={4} />
           {skillsLoading ? (
             <Flex justify="center" py="md">
               <Loader size="sm" />
             </Flex>
-          ) : enabledSkills.length > 0 ? (
-            enabledSkills.map((skill) => (
+          ) : displaySkills.length > 0 ? (
+            displaySkills.map((skill) => (
               <Flex
                 key={skill.name}
                 px="sm"
@@ -845,7 +856,8 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
                 gap="xs"
                 align="center"
                 onClick={() => {
-                  if (workModeCapabilitiesDisabled) return
+                  if (workModeCapabilitiesDisabled || skill.unavailable || !enabledSkillNames.includes(skill.name))
+                    return
                   onSkillSelect(skill.name)
                   onClose()
                 }}
@@ -861,6 +873,18 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
                     </Text>
                   )}
                 </Stack>
+                <Switch
+                  data-row-control
+                  aria-label={`${t('Enable')} ${skill.name}`}
+                  checked={enabledSkillNames.includes(skill.name)}
+                  disabled={workModeCapabilitiesDisabled}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) => {
+                    void toolPreferences
+                      .setSkillEnabled(skill.name, event.currentTarget.checked)
+                      .catch(() => toastActions.add(t('Failed to save settings')))
+                  }}
+                />
               </Flex>
             ))
           ) : (
@@ -888,33 +912,54 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
       return (
         <>
           <SubPanelHeader title="MCP" settingsPath="/mcp" disabled={workModeCapabilitiesDisabled} />
+          <Text size="xs" c="dimmed" px="sm">
+            {t('MCP choices apply to this chat. Selected servers connect when a reply needs them.')}
+          </Text>
           <Divider my={4} />
-          {isPremium && (
-            <>
-              {BUILTIN_MCP_SERVERS.map((server) => (
-                <MCPServerItem
-                  key={server.id}
-                  id={server.id}
-                  name={server.name}
-                  enabled={mcp.enabledBuiltinServers.includes(server.id)}
-                  disabled={workModeCapabilitiesDisabled}
-                  onEnabledChange={onMCPEnabledChange}
-                />
-              ))}
-              {mcp.servers.length > 0 && <Divider my={4} />}
-            </>
+          {BUILTIN_MCP_SERVERS.filter((server) => isPremium || toolPreferences.mcpServerIds.includes(server.id)).map(
+            (server) => (
+              <MCPServerItem
+                key={server.id}
+                id={server.id}
+                name={server.name}
+                enabled={toolPreferences.mcpServerIds.includes(server.id)}
+                disabled={workModeCapabilitiesDisabled}
+                onEnabledChange={onMCPEnabledChange}
+              />
+            )
           )}
+          {mcp.servers.length > 0 &&
+            (isPremium ||
+              toolPreferences.mcpServerIds.some((id) => BUILTIN_MCP_SERVERS.some((server) => server.id === id))) && (
+              <Divider my={4} />
+            )}
           {mcp.servers.map((server) => (
             <MCPServerItem
               key={server.id}
               id={server.id}
               name={server.name}
-              enabled={server.enabled}
+              enabled={toolPreferences.mcpServerIds.includes(server.id)}
               disabled={workModeCapabilitiesDisabled}
               onEnabledChange={onMCPEnabledChange}
             />
           ))}
-          {!mcp.servers.length && !mcp.enabledBuiltinServers.length && (
+          {toolPreferences.mcpServerIds
+            .filter(
+              (id) =>
+                !BUILTIN_MCP_SERVERS.some((server) => server.id === id) &&
+                !mcp.servers.some((server) => server.id === id)
+            )
+            .map((id) => (
+              <MCPServerItem
+                key={id}
+                id={id}
+                name={`${id} (${t('Unavailable')})`}
+                enabled
+                disabled={workModeCapabilitiesDisabled}
+                onEnabledChange={onMCPEnabledChange}
+              />
+            ))}
+          {!mcp.servers.length && !toolPreferences.mcpServerIds.length && (
             <Group justify="center" py="md">
               <Button
                 size="xs"

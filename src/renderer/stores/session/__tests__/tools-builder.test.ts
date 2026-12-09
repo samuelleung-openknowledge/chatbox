@@ -1115,6 +1115,36 @@ describe('buildToolsForSession', () => {
     expect(buildCodeExecutionToolsMock).not.toHaveBeenCalled()
   })
 
+  test('explicit session Skill selection overrides global skills in instructions and load_skill', async () => {
+    const result = await buildToolsForSession(createMockModel(), {
+      sessionId: 'session-1',
+      webBrowsing: false,
+      messages: [],
+      agentMode: 'on',
+      sessionSettings: { enabledSkillNames: ['disabled-skill'] },
+    })
+    expect(result.instructions).toContain('disabled-skill')
+    expect(result.instructions).not.toContain('test-skill')
+    const rejected = await result.tools.load_skill.execute?.({ name: 'test-skill' }, {} as never)
+    expect(rejected).toMatchObject({ error: expect.stringContaining('not enabled') })
+    const accepted = await result.tools.load_skill.execute?.({ name: 'disabled-skill' }, {} as never)
+    expect(accepted).toMatchObject({ instructions: '# Skill instructions' })
+  })
+
+  test('an explicit empty Skill selection denies global skills', async () => {
+    const result = await buildToolsForSession(createMockModel(), {
+      sessionId: 'session-1',
+      webBrowsing: false,
+      messages: [],
+      agentMode: 'on',
+      sessionSettings: { enabledSkillNames: [] },
+    })
+    expect(result.instructions).not.toContain('test-skill')
+    expect(await result.tools.load_skill.execute?.({ name: 'test-skill' }, {} as never)).toMatchObject({
+      error: expect.stringContaining('not enabled'),
+    })
+  })
+
   test('resets discovered skills cache when skills change', async () => {
     const model = createMockModel()
     const options: BuildToolsOptions = {
@@ -1505,13 +1535,13 @@ describe('chatbox_cli tool', () => {
       agentMode: 'on',
     }
 
-    getSettingsMock.mockReturnValueOnce({
+    getSettingsMock.mockReturnValue({
       skills: { enabledSkillNames: ['chatbox-product-info'] },
     })
     const enabled = await buildToolsForSession(model, options)
     expect(enabled.tools.chatbox_cli).toBeDefined()
 
-    getSettingsMock.mockReturnValueOnce({
+    getSettingsMock.mockReturnValue({
       skills: { enabledSkillNames: ['test-skill'] },
     })
     const disabled = await buildToolsForSession(model, options)

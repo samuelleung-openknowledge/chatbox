@@ -1,4 +1,3 @@
-import { decodeSessionTree } from '../session/session-tree/decode'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { ChatStreamOptions, ModelInterface, ModelStreamPart } from '@shared/models/types'
 import { sandboxAttachmentIdentity, sandboxAttachmentRelPath } from '@shared/sandbox/attachment-path'
@@ -6,7 +5,6 @@ import type { Config, Message, MessageFile, Session, SessionSettings, Settings }
 import { uploadedFilePath } from '@shared/uploaded-file-tools'
 import { jsonSchema, type ModelMessage, type ToolSet, tool } from 'ai'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { InMemorySessionRepository } from '../testing/InMemorySessionRepository'
 import type { CompactionSessionPort } from '../application/context/CompactionService'
 import { CompactionService } from '../application/context/CompactionService'
 import { createGenerationSegmentSplitWriter } from '../application/session/generation-segment-split'
@@ -14,12 +12,15 @@ import { RowBackedSessionRepository } from '../application/session/RowBackedSess
 import { StreamingWriteCoordinator } from '../application/session/streaming-write-coordinator'
 import type { CompactionBudget } from '../application/token-estimation/math'
 import { selectTokenEstimationContext } from '../application/token-estimation/TokenEstimationService'
-import { contextPathFacts } from '../session/context-path-facts'
 import { contextSession, contextSnapshot } from '../persistence/session-context-read.test-support'
 import { SessionRowConflictError } from '../ports/session-row-store'
+import { contextPathFacts } from '../session/context-path-facts'
+import { decodeSessionTree } from '../session/session-tree/decode'
 import { generationStreamFixture } from '../testing/generation-stream'
 import { InMemorySessionRecordStore } from '../testing/InMemorySessionRecordStore'
+import { InMemorySessionRepository } from '../testing/InMemorySessionRepository'
 import { InMemorySessionRowStore } from '../testing/InMemorySessionRowStore'
+import { BasicGenerationPreparation } from './BasicGenerationPreparation'
 import {
   type GenerationCompactionPort,
   type GenerationCoordinationPort,
@@ -30,7 +31,6 @@ import {
   type GenerationSessionPort,
   type GenerationSteeringPort,
 } from './GenerationService'
-import { BasicGenerationPreparation } from './BasicGenerationPreparation'
 import {
   resetSessionGenerationLocksForTests,
   trySessionGenerationLock,
@@ -94,6 +94,7 @@ interface Harness {
   trackPauseAction: ReturnType<typeof vi.fn>
   afterMessageGenerated: ReturnType<typeof vi.fn>
   afterMessageFailed: ReturnType<typeof vi.fn>
+  releaseToolScope: ReturnType<typeof vi.fn>
   steeringInject: ReturnType<typeof vi.fn>
   steeringAdmitAnchor: ReturnType<typeof vi.fn>
   steeringRegister: ReturnType<typeof vi.fn>
@@ -164,6 +165,7 @@ function createHarness(options: { coordination?: Partial<GenerationCoordinationP
   const trackPauseAction = vi.fn()
   const afterMessageGenerated = vi.fn()
   const afterMessageFailed = vi.fn()
+  const releaseToolScope = vi.fn(async (_signal: AbortSignal) => {})
   const steeringInject = vi.fn((_messages: ModelMessage[], _anchorMessageId: string) =>
     Promise.resolve({ messages: undefined as ModelMessage[] | undefined, consumed: [] as Message[] })
   )
@@ -416,6 +418,7 @@ function createHarness(options: { coordination?: Partial<GenerationCoordinationP
       markFirstSuccessfulChatCompleted: vi.fn(),
       afterMessageGenerated,
       afterMessageFailed,
+      releaseToolScope,
       now: () => now,
     },
     analytics: {
@@ -449,6 +452,7 @@ function createHarness(options: { coordination?: Partial<GenerationCoordinationP
     trackPauseAction,
     afterMessageGenerated,
     afterMessageFailed,
+    releaseToolScope,
     steeringInject,
     steeringAdmitAnchor,
     steeringRegister,
@@ -911,6 +915,12 @@ function captureToolsOnStream(harness: Harness): () => unknown {
 }
 
 describe('GenerationService', () => {
+  it('releases the generation tool scope when a request finishes', async () => {
+    const harness = createHarness()
+    await harness.service.orchestrate('session-1', targetMessage())
+    expect(harness.releaseToolScope).toHaveBeenCalledWith(expect.any(AbortSignal))
+    expect(harness.releaseToolScope).toHaveBeenCalledTimes(1)
+  })
   let harness: Harness
 
   beforeEach(() => {

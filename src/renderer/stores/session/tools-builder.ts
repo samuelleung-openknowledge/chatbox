@@ -14,6 +14,7 @@ import type { ModelMessage, ToolSet } from 'ai'
 import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
 import { languageNameMap } from '@/i18n/locales'
 import { mcpController } from '@/packages/mcp/controller'
+import { prepareSessionMCPTools } from '@/packages/mcp/session-tools'
 import { generateCommandExplanation } from '@/packages/model-calls/command-explanation'
 import { buildAgentMemoryTools, buildPausedAgentMemoryTools } from '@/packages/model-calls/toolsets/agent-memory'
 import { getBuiltInBrowserToolSet } from '@/packages/model-calls/toolsets/built-in-browser'
@@ -80,6 +81,7 @@ subscribeSkillsChanged(resetSkillsCache)
 
 export interface BuildToolsOptions {
   sessionId?: string
+  signal?: AbortSignal
   webBrowsing: boolean
   knowledgeBase?: Pick<KnowledgeBase, 'id' | 'name'>
   messages: Message[]
@@ -442,7 +444,24 @@ When you create a Git commit that includes code changes, append this exact trail
 
   // MCP tools: agent mode only, requires model support
   if (includeAgentTools) {
-    tools = { ...mcpController.getAvailableTools() }
+    const selected = options.sessionSettings?.mcpServerIds
+    if (selected === undefined) {
+      const mcp = settingsStore.getState().getSettings().mcp
+      const enabled = new Set([
+        ...(mcp?.enabledBuiltinServers ?? []),
+        ...(mcp?.servers ?? []).filter((server) => server.enabled).map((server) => server.id),
+      ])
+      tools = { ...mcpController.getAvailableTools(enabled) }
+    } else {
+      if (!options.signal || !options.sessionId)
+        throw new Error('Session MCP selection requires a request and session identity')
+      tools = await prepareSessionMCPTools(
+        options.sessionId,
+        selected,
+        settingsStore.getState().getSettings(),
+        options.signal
+      )
+    }
   }
 
   // Web search: works independently of agent mode
@@ -589,6 +608,8 @@ When you create a Git commit that includes code changes, append this exact trail
   if (includeAgentTools) {
     const allSkills = await getDiscoveredSkills()
     const skillSettings = settingsStore.getState().getSettings().skills
+    const explicitSkills = options.sessionSettings?.enabledSkillNames
+    const runtimeSkillNames = explicitSkills === undefined ? undefined : new Set(explicitSkills)
     const toolsetSkills = builtInBrowserToolSet
       ? [
           {
@@ -600,7 +621,9 @@ When you create a Git commit that includes code changes, append this exact trail
       : []
     const enabledSkills = [
       ...allSkills.filter(
-        (s) => skillSettings.enabledSkillNames.includes(s.name) && !toolsetSkills.some((skill) => skill.name === s.name)
+        (s) =>
+          (runtimeSkillNames ?? new Set(skillSettings.enabledSkillNames)).has(s.name) &&
+          !toolsetSkills.some((skill) => skill.name === s.name)
       ),
       ...toolsetSkills,
     ]
@@ -615,7 +638,7 @@ When you create a Git commit that includes code changes, append this exact trail
       sandboxWorkingDirectory,
       codeExecution !== undefined
     )
-    tools.load_skill = buildLoadSkillTool(options, toolsetSkills)
+    tools.load_skill = buildLoadSkillTool(options, toolsetSkills, runtimeSkillNames)
     if (enabledSkills.some((skill) => skill.name === 'chatbox-product-info')) {
       const chatboxCliToolSet = buildChatboxCliToolSet({
         sessionId: options.sessionId,
@@ -626,7 +649,7 @@ When you create a Git commit that includes code changes, append this exact trail
     }
     if (legacyCommandTools) tools.user_exec = buildUserExecTool(options)
     if (codeExecution) {
-      tools.install_skill = buildInstallSkillTool(options)
+      tools.install_skill = buildInstallSkillTool(options, runtimeSkillNames)
     }
   }
 
@@ -676,7 +699,8 @@ When you create a Git commit that includes code changes, append this exact trail
  */
 function buildLoadSkillTool(
   options: BuildToolsOptions,
-  toolsetSkills: ReadonlyArray<{ name: string; body: string }>
+  toolsetSkills: ReadonlyArray<{ name: string; body: string }>,
+  runtimeSkillNames?: Set<string>
 ): ToolSet[string] {
   return {
     description:
@@ -698,7 +722,7 @@ function buildLoadSkillTool(
       const toolsetSkill = toolsetSkills.find((skill) => skill.name === skillInput.name)
       if (toolsetSkill) return { instructions: toolsetSkill.body } satisfies LoadedSkill
       const skillSettings = settingsStore.getState().getSettings().skills
-      if (!skillSettings.enabledSkillNames.includes(skillInput.name)) {
+      if (!(runtimeSkillNames ?? new Set(skillSettings.enabledSkillNames)).has(skillInput.name)) {
         return {
           error: `Skill "${skillInput.name}" is not enabled. Check available skills in the system instructions.`,
         }
@@ -726,7 +750,7 @@ function buildLoadSkillTool(
   }
 }
 
-function buildInstallSkillTool(options: BuildToolsOptions): ToolSet[string] {
+function buildInstallSkillTool(options: BuildToolsOptions, runtimeSkillNames?: Set<string>): ToolSet[string] {
   return {
     description:
       'Install a skill from a prepared sandbox directory containing a valid SKILL.md with name and description fields. ' +
@@ -766,13 +790,29 @@ function buildInstallSkillTool(options: BuildToolsOptions): ToolSet[string] {
         return { error: result.error || 'Installation failed.' }
       }
 
-      // Auto-enable the installed skill
-      settingsStore.setState((state) => ({
-        skills: {
-          ...state.skills,
-          enabledSkillNames: [...new Set([...state.skills.enabledSkillNames, result.skillName])],
-        },
-      }))
+      // An explicit session selection stays independent of global preferences.
+      if (runtimeSkillNames) {
+        const sessionId = options.sessionId ?? options.codeExecution.sessionId
+        const { rendererApplication } = await import('@/app/renderer-application')
+        await rendererApplication.sessions.updateSessionHeader(sessionId, (session) => {
+          if (!session) throw new Error('Session not found')
+          return {
+            ...session,
+            settings: {
+              ...session.settings,
+              enabledSkillNames: [...new Set([...(session.settings?.enabledSkillNames ?? []), result.skillName])],
+            },
+          }
+        })
+        runtimeSkillNames.add(result.skillName)
+      } else {
+        settingsStore.setState((state) => ({
+          skills: {
+            ...state.skills,
+            enabledSkillNames: [...new Set([...state.skills.enabledSkillNames, result.skillName])],
+          },
+        }))
+      }
 
       // Reset renderer-side skills cache so load_skill sees the new skill immediately
       resetSkillsCache()

@@ -233,6 +233,10 @@ export const SessionSettingsSchema = GlobalSessionSettingsSchema.extend({
   // fall back to it when this newer field is missing or stripped during sync.
   commandApprovalMode: z.enum(COMMAND_APPROVAL_MODES).optional().catch(undefined),
   agentMode: AgentModeEntrySchema.optional().catch(undefined),
+  // Undefined inherits global settings; an explicit empty array disables all entries.
+  // Invalid explicit arrays fail closed instead of accidentally inheriting global tools.
+  mcpServerIds: z.array(z.string()).optional().catch([]),
+  enabledSkillNames: z.array(z.string()).optional().catch([]),
   localWorkCapabilities: z.array(z.enum(LOCAL_WORK_CAPABILITY_IDS)).optional().catch(undefined),
   // Frozen session prompt-context inputs (Soul + memories + workspace AGENTS.md),
   // captured on the session's first agent-mode generation so the system prompt

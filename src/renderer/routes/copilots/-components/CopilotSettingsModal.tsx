@@ -1,5 +1,6 @@
 import NiceModal, { useModal } from '@ebay/nice-modal-react'
-import { Avatar, Button, FileButton, Flex, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core'
+import { Avatar, Button, FileButton, Flex, MultiSelect, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core'
+import { isMobileSkillEnabled, MOBILE_SKILL_IDS } from '@shared/mobile-work/skill-settings'
 import { COPILOT_PROMPT_MAX_CHARS, type CopilotDetail } from '@shared/types'
 import { IconMessageCircle2Filled, IconPhoto, IconUpload } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
@@ -13,7 +14,11 @@ import ModelSelectorV2 from '@/components/ModelSelectorV2'
 import { useCopilotMemory } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { trackingEvent } from '@/packages/event'
+import { BUILTIN_MCP_SERVERS } from '@/packages/mcp/builtin'
+import { skillsController } from '@/packages/skills/controller'
+import platform from '@/platform'
 import { StorageKeyGenerator } from '@/storage/StoreStorage'
+import { useMcpSettings, useSettingsStore } from '@/stores/settingsStore'
 import { CopilotMemoriesList } from './CopilotMemoriesList'
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024 // 5MB
@@ -34,6 +39,38 @@ const CopilotSettingsModal = NiceModal.create(
     const [errors, setErrors] = useState<Record<string, string>>({})
     const { readEnabled: readCopilotMemoryEnabled, setEnabled: setCopilotMemory } = useCopilotMemory()
     const [memoryEnabled, setMemoryEnabled] = useState<boolean>()
+    const mcp = useMcpSettings()
+    const desktopSkillNames = useSettingsStore((state) => state.skills.enabledSkillNames)
+    const mobileSkillPreferences = useSettingsStore((state) => state.mobileSkillPreferences)
+    const globalSkillNames =
+      platform.type === 'mobile'
+        ? MOBILE_SKILL_IDS.filter((name) => isMobileSkillEnabled(name, mobileSkillPreferences))
+        : desktopSkillNames
+    const [availableSkills, setAvailableSkills] = useState<Array<{ name: string; description: string }>>([])
+    const [skillsLoadError, setSkillsLoadError] = useState(false)
+
+    useEffect(() => {
+      if (!modal.visible) return
+      let active = true
+      setSkillsLoadError(false)
+      if (platform.type === 'mobile') {
+        setAvailableSkills(MOBILE_SKILL_IDS.map((name) => ({ name, description: '' })))
+        return () => {
+          active = false
+        }
+      }
+      void skillsController.discoverSkills().then(
+        (skills) => {
+          if (active) setAvailableSkills(skills)
+        },
+        () => {
+          if (active) setSkillsLoadError(true)
+        }
+      )
+      return () => {
+        active = false
+      }
+    }, [modal.visible])
 
     useEffect(() => {
       if (!modal.visible) return
@@ -357,6 +394,109 @@ const CopilotSettingsModal = NiceModal.create(
                   : t('Follow new chat default')}
               </Button>
             </ModelSelectorV2>
+          </Stack>
+
+          {/* Each optional list follows global settings until explicitly configured. */}
+          <Stack gap="xs">
+            <Flex justify="space-between" align="center" gap="md">
+              <Stack gap={2}>
+                <Text size="sm" fw={500}>
+                  {t('Copilot MCP defaults')}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {t('Choose MCP servers for new chats. They connect when used and do not change global settings.')}
+                </Text>
+              </Stack>
+              <Switch
+                aria-label={t('Use custom MCP defaults') || ''}
+                checked={formData.toolDefaults?.mcpServerIds !== undefined}
+                onChange={(event) =>
+                  updateField('toolDefaults', {
+                    ...formData.toolDefaults,
+                    mcpServerIds: event.currentTarget.checked
+                      ? [
+                          ...mcp.enabledBuiltinServers,
+                          ...mcp.servers.filter((server) => server.enabled).map((server) => server.id),
+                        ]
+                      : undefined,
+                  })
+                }
+              />
+            </Flex>
+            {formData.toolDefaults?.mcpServerIds !== undefined && (
+              <MultiSelect
+                aria-label={t('MCP servers for this Copilot') || ''}
+                placeholder={t('Select MCP servers') || ''}
+                searchable
+                data={[
+                  ...new Map([
+                    ...BUILTIN_MCP_SERVERS.map(
+                      (server) => [server.id, { value: server.id, label: server.name }] as const
+                    ),
+                    ...mcp.servers.map((server) => [server.id, { value: server.id, label: server.name }] as const),
+                    ...formData.toolDefaults.mcpServerIds
+                      .filter(
+                        (id) => !BUILTIN_MCP_SERVERS.some((s) => s.id === id) && !mcp.servers.some((s) => s.id === id)
+                      )
+                      .map((id) => [id, { value: id, label: `${id} (${t('Unavailable')})` }] as const),
+                  ]).values(),
+                ]}
+                value={formData.toolDefaults.mcpServerIds}
+                onChange={(ids) => updateField('toolDefaults', { ...formData.toolDefaults, mcpServerIds: ids })}
+                comboboxProps={{ withinPortal: true }}
+              />
+            )}
+          </Stack>
+          <Stack gap="xs">
+            <Flex justify="space-between" align="center" gap="md">
+              <Stack gap={2}>
+                <Text size="sm" fw={500}>
+                  {t('Copilot Skill defaults')}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {t('Choose Skills for new chats without changing global settings.')}
+                </Text>
+              </Stack>
+              <Switch
+                aria-label={t('Use custom Skill defaults') || ''}
+                checked={formData.toolDefaults?.enabledSkillNames !== undefined}
+                onChange={(event) =>
+                  updateField('toolDefaults', {
+                    ...formData.toolDefaults,
+                    enabledSkillNames: event.currentTarget.checked ? [...globalSkillNames] : undefined,
+                  })
+                }
+              />
+            </Flex>
+            {formData.toolDefaults?.enabledSkillNames !== undefined && (
+              <>
+                {skillsLoadError && (
+                  <Text size="xs" c="red">
+                    {t('Could not load Skills. Existing selections are retained.')}
+                  </Text>
+                )}
+                <MultiSelect
+                  aria-label={t('Skills for this Copilot') || ''}
+                  placeholder={t('Select Skills') || ''}
+                  searchable
+                  data={[
+                    ...new Map([
+                      ...availableSkills.map(
+                        (skill) => [skill.name, { value: skill.name, label: skill.name }] as const
+                      ),
+                      ...formData.toolDefaults.enabledSkillNames
+                        .filter((name) => !availableSkills.some((skill) => skill.name === name))
+                        .map((name) => [name, { value: name, label: `${name} (${t('Unavailable')})` }] as const),
+                    ]).values(),
+                  ]}
+                  value={formData.toolDefaults.enabledSkillNames}
+                  onChange={(names) =>
+                    updateField('toolDefaults', { ...formData.toolDefaults, enabledSkillNames: names })
+                  }
+                  comboboxProps={{ withinPortal: true }}
+                />
+              </>
+            )}
           </Stack>
 
           {/* Memory */}

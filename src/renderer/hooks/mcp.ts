@@ -2,6 +2,7 @@ import { cloneDeep } from 'lodash'
 import { useCallback, useEffect, useState } from 'react'
 import { BUILTIN_MCP_SERVERS, getBuiltinServerConfig } from '@/packages/mcp/builtin'
 import { mcpController } from '@/packages/mcp/controller'
+import { isSessionMCPServerRetained } from '@/packages/mcp/session-tools'
 import type { MCPServerConfig, MCPServerStatus } from '@/packages/mcp/types'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { trackEvent } from '@/utils/track'
@@ -55,7 +56,7 @@ export function useToggleMCPServer() {
       }
       if (effect?.action === 'start') {
         mcpController.startServer(effect.config)
-      } else if (effect?.action === 'stop') {
+      } else if (effect?.action === 'stop' && !isSessionMCPServerRetained(effect.id)) {
         mcpController.stopServer(effect.id)
       }
       trackEvent('toggle_mcp_server', {

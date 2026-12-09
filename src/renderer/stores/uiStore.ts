@@ -95,6 +95,8 @@ export const uiStore = createStore(
           knowledgeBase?: Pick<KnowledgeBase, 'id' | 'name'>
           webBrowsing?: boolean
           localWorkCapabilities?: LocalWorkCapabilityId[]
+          mcpServerIds?: string[]
+          enabledSkillNames?: string[]
           // Working directories bound before the session is persisted; transferred into the
           // created session's settings on first submit (see routes/index.tsx).
           workingDirectories?: string[]
